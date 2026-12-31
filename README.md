@@ -3,7 +3,7 @@
 
 Measures how a day of OpenStreetMap edits changes navigation in Northern California.
 
-Every day it takes two consecutive [Geofabrik](https://download.geofabrik.de/north-america/us/california/norcal.html) snapshots, builds a road graph from each, routes the same fixed set of trips on both, and reports which trips **broke** (no route any more) or got **slower**. Each affected trip is traced to the map edit that caused it, and the day gets a risk level: LOW, MEDIUM or HIGH. A HIGH day opens a GitHub issue, and closing that issue is the human sign-off. The idea is a release gate for map data: before a day's edits ship to a navigation product, someone should know which routes they change.
+Every day it takes two consecutive [Geofabrik](https://download.geofabrik.de/north-america/us/california/norcal/) snapshots, builds a road graph from each, routes the same fixed set of trips on both, and reports which trips **broke** (no route any more) or got **slower**. Each affected trip is traced to the map edit that caused it, and the day gets a risk level: LOW, MEDIUM or HIGH. A HIGH day opens a GitHub issue, and closing that issue is the human sign-off. The idea is a release gate for map data: before a day's edits ship to a navigation product, someone should know which routes they change.
 
 Real breakages are rare, so the tool is also evaluated by **fault injection**: it deliberately breaks real roads (deletes a bridge, flips a one-way, disconnects an intersection) and checks whether it names the right culprit.
 
@@ -32,7 +32,7 @@ Other commands:
 
 `route-impact impact` exits **0** for LOW/MEDIUM, **1** for HIGH and **2** for a tool error, so a crash is never mistaken for a quiet day. The daily workflow calls the CLI directly rather than `make`, because Make turns every failure into exit 2.
 
-**Tests:** `make test` runs 319 pytest tests on small checked-in map fixtures with known answers, then 265 Node tests for the playground (needs Node 22 or newer). Neither needs the network or the full data file. CI runs `make lint` (ruff) and `make test` on every push; those counts are from commit `de2313d`, where CI passed.
+**Tests:** `make test` runs 339 pytest tests on small checked-in map fixtures with known answers, then 265 Node tests for the playground (needs Node 22 or newer). Neither needs the network or the full data file. CI runs `make lint` (ruff) and `make test` on every push; those counts are from commit `8e0bbce`, where [CI passed](https://github.com/jar-narvz/route-impact/actions/runs/45885157327).
 
 ## How it works
 Full design with the reasoning behind each decision: [docs/DESIGN.md](docs/DESIGN.md).
@@ -52,22 +52,41 @@ Full design with the reasoning behind each decision: [docs/DESIGN.md](docs/DESIG
    - **MEDIUM:** any broken trip, or any intercity trip slowed by ≥ 2 min.
    - **LOW:** otherwise.
 
-A GitHub Actions workflow runs this every day at 06:00 UTC. It commits the results, opens an issue on HIGH, and publishes the map to GitHub Pages. OLD is the newest snapshot that already has a result, not simply yesterday's. So if Geofabrik skips or delays a day, the next run compares across the gap (up to 3 days) and every edit is still checked exactly once. Past 3 days it starts fresh and names the dates it didn't cover. Each run caches its NEW snapshot, so the next run usually downloads one file instead of two.
+A GitHub Actions workflow is scheduled for 06:00 UTC every day, though GitHub often starts it hours later. It compares up to yesterday's snapshot, commits the results, opens an issue on HIGH, and publishes the map to GitHub Pages. OLD is the newest snapshot that already has a result, not simply the day before. So if a day is missed, the next run compares across the gap, and as long as that gap is at most 3 days, every edit is still checked exactly once. Past 3 days it starts fresh: the edits in between are never checked, and the run's log names those dates. Each run caches its NEW snapshot, so the next run usually downloads one file instead of two.
+
+If a runner can't connect to Geofabrik, the job moves to a new runner, up to three in total, because retrying from the same runner reuses the same address. This was added after three scheduled runs in a row (2026-11-23 to 2026-11-25) failed every retry that way. As of the 2026-12-29 result, five scheduled runs have needed it, and all five published: [2026-12-03](https://github.com/jar-narvz/route-impact/actions/runs/47282963052), [2026-12-06](https://github.com/jar-narvz/route-impact/actions/runs/47885074180) (on the third runner), [2026-12-08](https://github.com/jar-narvz/route-impact/actions/runs/48389653576), [2026-12-09](https://github.com/jar-narvz/route-impact/actions/runs/48654119243) and [2026-12-19](https://github.com/jar-narvz/route-impact/actions/runs/50618934994).
 
 ## Results on real snapshots
-Seven daily comparisons of Geofabrik NorCal snapshots, 5,660 trips each (3,660 intercity + 2,000 local). Source: `results/<date>/impact.json`.
+As of 2026-12-29 there are 54 published comparisons of Geofabrik NorCal snapshots, the first for 2026-10-24, with 5,660 trips each (3,660 intercity + 2,000 local). **All 54 are LOW: no trip broke, and none slowed by 2 minutes or more.** Newer days are in [`results/`](results/); the source for each is `results/<date>/impact.json`.
 
-| NEW date | OLD → NEW | Risk | Broken | Slowed ≥ 2 min | Rerouted | Got faster | Changed segments on trip paths |
+| Month | Comparisons | Risk | Broken | Slowed ≥ 2 min | Recalculated | Got faster | Changed segments on trip paths |
 |---|---|---|---|---|---|---|---|
-| [2026-10-24](results/2026-10-24/report.md) | 261023 → 261024 | LOW | 0 | 0 | 54 | 4 | 22 |
-| [2026-10-25](results/2026-10-25/report.md) | 261024 → 261025 | LOW | 0 | 0 | 10 | 5 | 49 |
-| [2026-10-26](results/2026-10-26/report.md) | 261025 → 261026 | LOW | 0 | 0 | 39 | 1 | 25 |
-| [2026-10-27](results/2026-10-27/report.md) | 261026 → 261027 | LOW | 0 | 0 | 142 | 5 | 29 |
-| [2026-10-28](results/2026-10-28/report.md) | 261027 → 261028 | LOW | 0 | 0 | 19 | 2 | 81 |
-| [2026-10-31](results/2026-10-31/report.md) | 261030 → 261031 | LOW | 0 | 0 | 339 | 2 | 43 |
-| [2026-11-01](results/2026-11-01/report.md) | 261031 → 261101 | LOW | 0 | 0 | 0 | 0 | 0 |
+| October 2026 (from the 24th) | 6 | all LOW | 0 | 0 | 10–339 | 1–5 | 22–81 |
+| November 2026 | 21 | all LOW | 0 | 0 | 0–618 | 0–176 | 0–352 |
+| December 2026 (to the 29th) | 27 | all LOW | 0 | 0 | 6–748 | 0–234 | 7–1,126 |
 
-The 2026-10-28, 2026-10-31 and 2026-11-01 rows came from the GitHub Actions job (2026-10-28 by manual dispatch, the other two on schedule); the others were run locally. There are no results for 2026-10-29 and 2026-10-30 because Geofabrik's NorCal updates stalled: on 2026-10-30 and 2026-10-31 the scheduled run's new snapshot wasn't published yet (HTTP 404), so both runs failed. That led to the fallback described above. On every day but 2026-11-01, edits changed segments on some trips' paths, and the reroute found an equally fast or faster alternative each time. On 2026-11-01 the two snapshots were different files, but no edit touched any trip's path. That's what most days look like, and it's why the fault suite below exists.
+The last three columns are the lowest and highest count in any one comparison. **Recalculated** (`rerouted` in the JSON) means the trip's old path used a changed segment (or an end node disappeared), so its route was computed again. It doesn't mean the trip ended up on a different road. Delays under 2 minutes count as OK and aren't saved per trip, so these results show that no trip lost 2 minutes or more, not that no trip lost any time.
+
+Notable days:
+- [2026-11-01](results/2026-11-01/report.md): the only day when no edit touched any trip's path. The two snapshots were different files.
+- [2026-12-16](results/2026-12-16/report.md): the most trips recalculated, 748 of 5,660.
+- [2026-12-01](results/2026-12-01/report.md): the most changed segments on trip paths, 1,126, in a comparison that spans two days.
+
+No published day has broken a trip or slowed one by 2 minutes or more, which is why the fault suite below exists.
+
+**Dates with no result.** 13 dates in that range have no folder. Four were still checked, because the next comparison spans two days; the other nine never were:
+
+| Dates | Edits checked? | Why there is no result |
+|---|---|---|
+| 2026-10-29, 2026-10-30 | No | Snapshots weren't published yet when the runs needed them (HTTP 404). This led to the fallback described above. |
+| 2026-11-02 to 2026-11-05 | No | Same cause, four runs in a row, which is past the 3-day limit. |
+| 2026-11-19 | Yes, in [2026-11-20](results/2026-11-20/report.md) | The downloaded file didn't match its checksum, so the run stopped. |
+| 2026-11-22 to 2026-11-24 | No | The runner couldn't connect to Geofabrik, three runs in a row. This led to the new-runner retry. |
+| 2026-11-30 | Yes, in [2026-12-01](results/2026-12-01/report.md) | GitHub started the scheduled run after midnight UTC, so it targeted the next date. |
+| 2026-12-02 | Yes, in [2026-12-03](results/2026-12-03/report.md) | Snapshot not published yet (HTTP 404). |
+| 2026-12-14 | Yes, in [2026-12-15](results/2026-12-15/report.md) | GitHub started the scheduled run after midnight UTC, as on 2026-11-30. |
+
+The first four results (2026-10-24 to 2026-10-27) were run locally. All later ones came from the GitHub Actions job: 2026-10-28, 2026-11-18 and 2026-11-25 by manual dispatch, the rest on schedule.
 
 **Benchmark** (`results/2026-10-27/metrics.json`: one full 261026 → 261027 run on an Apple M3 Max with 36 GB RAM; DuckDB 2.0.0 with `threads = 2` and `memory_limit = 2GB`):
 
@@ -122,10 +141,10 @@ Each single run took 125.96 s on average, after a one-time 18.19 s extract and 3
 The same method as a game you run in the browser. Pick **Stomp** (delete the road you tap), **Flip** (reverse a one-way) or **Meteor** (delete every road within the chosen size: Small 500 m or Large 1,500 m). Each committed edit updates a share link in the URL; copy the address or the result's share link to replay that edit, including compound presets. Rebuild clears it. The page reroutes the affected sampled trips and shows how many broke, how many slowed by 2 minutes or more, the added minutes, and which destroyed roads actually mattered: the same restore-one-edit root cause as the daily pipeline.
 
 - **What it routes:** the Bay Area box (37.2–38.1° N, 122.6–121.7° W) from snapshot 261027: 213,910 vertices, 551,760 directed edges and 180,633 OSM ways, with 2,057 sampled trips fully inside the box (`site/playground/data/meta.json`). Python exports the graph with the pipeline's own road rules; the browser never rebuilds it.
-- **How it's fast enough:** exact routing with customizable contraction hierarchies (CCH) in plain JavaScript, inside a Web Worker. An edit only re-customizes the changed part of the hierarchy. The node order is computed offline with RoutingKit. Shipped data is 9,664,256 B gzipped. A first visit downloads 9,914,015 B in total, including code and MapLibre but not map tiles ([measured on the live site](results/playground/p4_transfer.json)).
+- **How it's fast enough:** exact routing with customizable contraction hierarchies (CCH) in plain JavaScript, inside a Web Worker. An edit only re-customizes the changed part of the hierarchy. The node order is computed offline with RoutingKit. Shipped data is 9,664,256 B gzipped. A first visit downloads 9,992,428 B in total, including code, MapLibre and fonts but not map tiles ([measured on the live site](results/playground/p5_transfer.json)).
 - **How it's checked:** an independent Python oracle fully recomputes every case on the same exported graph. On a frozen set of 15 cases (both presets as live edits, 10 seeded Stomps, 3 Meteors) the browser matched it 15/15, and 75/75 drawn routes were valid against the shipped arrays (`results/playground/p2_browser_check.json`). In that run the worker answered each case in 93.8 ms or less, and 50 Meteor/Rebuild cycles through the real page stayed flat (median 117.6 ms from tap to drawn result; MacBook Pro M3 Max).
 - **The page (P5 redesign):** a home screen, then a monochrome map where color only marks data (red broken, amber slowed). Effects are drawn in a custom WebGL layer, sized in metres so they stay the same size on the ground at any zoom: a meteor with a trail, a shock ring to the exact radius, buildings that sink, and debris and dust. Headlight streaks move along the roads the sampled trips use, denser where more trips pass. Design: [docs/PLAYGROUND_UI.md](docs/PLAYGROUND_UI.md).
-- **Checked after the redesign:** with animations on, the page still matched the oracle on the 18-case P4 set (18/18, 100/100 drawn routes) and on P2's 15 cases with animations off. Counts after 50 Meteor/Rebuild cycles equalled those after the first (`results/playground/p5a_browser_check.json`, `p5b_browser_check.json`; headless Chrome on the M3 Max GPU). A fixed perf sequence at 1280×800 kept the p95 frame interval at 16.7 ms with 5,921 cars and no fallback steps (`results/playground/p5_perf_mac.json`). The deployed first-visit transfer, including fonts and excluding map tiles, is 9,992,428 B (`results/playground/p5_transfer.json`). Two independent reviews (design and adversarial QA) and their fixes are in `results/playground/p5/`.
+- **Checked after the redesign:** with animations on, the page still matched the oracle on the 18-case P4 set (18/18, 100/100 drawn routes) and on P2's 15 cases with animations off. Counts after 50 Meteor/Rebuild cycles equalled those after the first (`results/playground/p5a_browser_check.json`, `p5b_browser_check.json`; headless Chrome on the M3 Max GPU). A fixed perf sequence at 1280×800 kept the p95 frame interval at 16.7 ms with 5,921 cars and no fallback steps (`results/playground/p5_perf_mac.json`). The deployed first-visit transfer, including fonts and excluding map tiles, is 9,992,428 B (`results/playground/p5_transfer.json`). Two reviews (design and adversarial QA) were done by AI agents that hadn't worked on the page, not by people; their findings and what was done about each are in `results/playground/p5/`.
 - **Example:** deleting both Bay Bridge spans (10 ways) breaks 2 of the 2,057 sampled trips and slows 169 by 2 minutes or more, adding 2,859 minutes in total (`results/playground/p2_oracle.json`).
 
 Playground limits:
